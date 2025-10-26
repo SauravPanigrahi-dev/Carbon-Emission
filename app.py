@@ -1,76 +1,56 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from flask import Flask, request, jsonify
 import joblib
-import numpy as np
+import pandas as pd
 import os
-import logging
-from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
-
+# Load environment variables from .env
 load_dotenv()
-MODEL_PATH = os.getenv("MODEL_PATH", "model.pkl")
-ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
 
+# Flask app
+app = Flask(__name__)
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# Get model path from .env, default to "xg_model.pkl"
+MODEL_PATH = os.getenv("MODEL_PATH", "xg_model.pkl")
 
-
-class Features(BaseModel):
-    energy_usage: float
-    transport_emission: float
-    waste_emission: float
-
-
-# Initialize FastAPI app
-
-app = FastAPI(title="Carbon Emission Prediction API")
-
-# Allow calls from frontend/backend (CORS)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-# Load model
-
+# Check if the model file exists
 if not os.path.exists(MODEL_PATH):
-    raise FileNotFoundError(f"❌ {MODEL_PATH} not found. Please run train_model.py first.")
+    raise FileNotFoundError(f"Model file not found at {MODEL_PATH}. Make sure the file exists.")
 
+# Load the trained XGBoost model
 model = joblib.load(MODEL_PATH)
-logger.info(f"Model loaded from {MODEL_PATH}")
 
-# ------------------------------
-# Routes
-# ------------------------------
-@app.get("/")
+# Replace these with your actual feature names from training
+FEATURE_COLUMNS = ['size_comp', 'revenue', 'co2e']
+
+@app.route('/')
 def home():
-    return {"message": "Carbon Emission Predictor API is running."}
+    return "ML API is running!"
 
-@app.get("/health")
-def health_check():
-    return {"status": "ok"}
-
-@app.get("/model-info")
-def model_info():
-    return {
-        "model": "Carbon Emission Predictor",
-        "version": "1.0",
-        "framework": "scikit-learn",
-    }
-
-@app.post("/predict")
-def predict(features: Features):
+@app.route('/predict', methods=['POST'])
+def predict():
     try:
-        X = np.array([[features.energy_usage, features.transport_emission, features.waste_emission]])
-        prediction = model.predict(X)[0]
-        return {"carbon_emission": round(float(prediction), 2)}
+        data = request.get_json()
+        if not data:
+            return jsonify({"error": "No input data provided"}), 400
+
+        # Convert input JSON to DataFrame
+        input_df = pd.DataFrame([data])
+
+        # Keep only the features the model expects
+        input_df = input_df[FEATURE_COLUMNS]
+
+        # Make prediction
+        prediction = model.predict(input_df)
+
+        # Convert numpy type to native Python type
+        prediction_value = prediction[0].item() if hasattr(prediction[0], 'item') else float(prediction[0])
+
+        return jsonify({"prediction": prediction_value})
+
     except Exception as e:
-        logger.error(f"Prediction error: {str(e)}")
-        raise HTTPException(status_code=500, detail="Internal server error during prediction.")
+        return jsonify({"error": str(e)}), 500
+
+if __name__ == '__main__':
+    PORT = int(os.getenv("PORT", 5000))
+    app.run(debug=True, host='0.0.0.0', port=PORT)

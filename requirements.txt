@@ -1,7 +1,9 @@
-fastapi
+flask
 uvicorn
 numpy
 scikit-learn
 joblib
 python-dotenv
 pydantic
+flask_cors
+xgboost
